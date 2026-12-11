@@ -4,6 +4,10 @@ import { HardwareBanner } from './components/HardwareBanner';
 import { ChatPane } from './components/ChatPane';
 import { WorkspaceViewer } from './components/WorkspaceViewer';
 import { FileExplorer } from './components/FileExplorer';
+import { ThemeMenu } from './components/ThemeMenu';
+import { Toaster, toast } from './toast';
+import { PanelLeft, PanelRight } from 'lucide-react';
+import { OpenProjectModal } from './components/OpenProjectModal';
 import {
   fetchHardwareProfile,
   fetchSessions,
@@ -12,16 +16,25 @@ import {
   deleteSessionApi,
   fetchWorkspaceTree,
   ensureWorkspaceApi,
+  fetchDefaultWorkspace,
+  detectProject,
+  startRun,
+  stopRun,
+  fetchRunStatus,
+  DefaultWorkspaceInfo,
+  ProjectInfo,
+  RunProcess,
   HardwareProfile,
   Session,
   AgentStepUpdate,
+  Attachment,
   FileTreeItem
 } from './services/api';
 
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<HardwareProfile | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('qwen2.5-coder:7b');
-  const [activeWorkspace, setActiveWorkspace] = useState<string>('d:\\Agentic\\workspace');
+  const [activeWorkspace, setActiveWorkspace] = useState<string>('');
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [steps, setSteps] = useState<AgentStepUpdate[]>([]);
@@ -30,11 +43,72 @@ export const App: React.FC = () => {
   const [fileTree, setFileTree] = useState<FileTreeItem[]>([]);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [ws, setWs] = useState<WebSocket | null>(null);
+  const [env, setEnv] = useState<DefaultWorkspaceInfo | null>(null);
+  const [showOpen, setShowOpen] = useState<boolean>(false);
+  const [proc, setProc] = useState<RunProcess | null>(null);
+  const [projectInfo, setProjectInfo] = useState<ProjectInfo | null>(null);
+  const [runBusy, setRunBusy] = useState<boolean>(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [showSidebar, setShowSidebar] = useState<boolean>(true);
+  const [showFiles, setShowFiles] = useState<boolean>(typeof window === 'undefined' || window.innerWidth >= 1280);
+  const [approvalMode, setApprovalMode] = useState<'ask' | 'auto'>(() => (localStorage.getItem('apex-approval') === 'auto' ? 'auto' : 'ask'));
+  const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, string>>({});
+  const workspaceRef = React.useRef<string>('');
+  workspaceRef.current = activeWorkspace;
 
   // Refresh workspace file tree
   const refreshTree = useCallback((path: string) => {
     fetchWorkspaceTree(path).then(setFileTree);
   }, []);
+
+  // Poll the run status + project type of the active workspace
+  const refreshRun = useCallback(() => {
+    const path = workspaceRef.current;
+    if (!path) return;
+    fetchRunStatus(path)
+      .then((r) => setProc((prev) => (r.process ? r.process : prev && prev.workspace !== path ? null : r.process)))
+      .catch(() => {});
+    detectProject(path).then(setProjectInfo).catch(() => setProjectInfo(null));
+  }, []);
+
+  useEffect(() => {
+    setProc(null);
+    setRunError(null);
+    refreshRun();
+    const t = setInterval(() => {
+      const path = workspaceRef.current;
+      if (path) fetchRunStatus(path).then((r) => setProc(r.process)).catch(() => {});
+    }, 2000);
+    return () => clearInterval(t);
+  }, [activeWorkspace, refreshRun]);
+
+  const handleRun = async (command?: string) => {
+    setRunBusy(true);
+    setRunError(null);
+    try {
+      const r = await startRun(activeWorkspace, command);
+      if (r.static) {
+        setRunError(r.message || 'Static site - open the Live Web Preview tab.');
+      } else if (r.process) {
+        setProc(r.process);
+      }
+      refreshTree(activeWorkspace);
+    } catch (e: any) {
+      setRunError(e.message || String(e));
+      toast(e.message || String(e), 'error');
+    } finally {
+      setRunBusy(false);
+    }
+  };
+
+  const handleStop = async () => {
+    try {
+      await stopRun(activeWorkspace, proc?.id);
+      setTimeout(refreshRun, 600);
+    } catch (e: any) {
+      setRunError(e.message || String(e));
+    }
+  };
 
   // Initialize Hardware and Sessions
   useEffect(() => {
@@ -49,18 +123,18 @@ export const App: React.FC = () => {
       })
       .catch((err) => console.error('Failed to load hardware profile:', err));
 
-    fetchSessions().then((list) => {
-      setSessions(list);
-      if (list.length > 0) {
-        // Load most recent session
-        handleSelectSession(list[0]);
-      } else {
-        handleNewSession();
-      }
-    });
-
-    ensureWorkspaceApi(activeWorkspace);
-    refreshTree(activeWorkspace);
+    fetchDefaultWorkspace()
+      .then(async (info) => {
+        setEnv(info);
+        const list = await fetchSessions();
+        setSessions(list);
+        if (list.length > 0) {
+          await handleSelectSession(list[0]);
+        } else {
+          await handleNewSession(info.path);
+        }
+      })
+      .catch((err) => console.error('Failed to initialise workspace:', err));
   }, []);
 
   // WebSocket Connection
@@ -98,18 +172,23 @@ export const App: React.FC = () => {
         }
 
         setSteps((prev) => [...prev, step]);
-        setActiveStep(step);
+        if (step.step_type !== 'approval') setActiveStep(step);
 
         if (step.step_type === 'tool_result') {
           // If a file was modified or created, refresh tree
           if (step.tool_name === 'write_file' || step.tool_name === 'apply_diff') {
-            refreshTree(activeWorkspace);
+            refreshTree(workspaceRef.current);
+          }
+          if (step.tool_name && ['run_command', 'delete_path', 'start_server', 'stop_server'].includes(step.tool_name)) {
+            refreshTree(workspaceRef.current);
+            refreshRun();
           }
         }
 
         if (step.step_type === 'complete' || step.step_type === 'error') {
           setIsRunning(false);
-          refreshTree(activeWorkspace);
+          refreshTree(workspaceRef.current);
+          refreshRun();
           fetchSessions().then(setSessions);
         }
       } catch (e) {
@@ -119,7 +198,7 @@ export const App: React.FC = () => {
 
     setWs(socket);
     return () => socket.close();
-  }, [activeWorkspace, refreshTree]);
+  }, [refreshTree]);
 
   // Create new chat session
   const handleNewSession = async (customPath?: string) => {
@@ -174,14 +253,36 @@ export const App: React.FC = () => {
 
   // Switch Workspace Folder
   const handleChangeWorkspace = async (newPath: string) => {
-    setActiveWorkspace(newPath);
     await ensureWorkspaceApi(newPath);
-    refreshTree(newPath);
-    handleNewSession(newPath);
+    await handleNewSession(newPath);
+  };
+
+  const changeApprovalMode = (m: 'ask' | 'auto') => {
+    setApprovalMode(m);
+    localStorage.setItem('apex-approval', m);
+    toast(m === 'ask' ? 'The agent will ask before running commands' : 'Auto-run on: commands run without asking (dangerous ones stay blocked)', m === 'ask' ? 'success' : 'info');
+  };
+
+  const handleApproval = (id: string, decision: 'allow' | 'deny' | 'allow_session') => {
+    setResolvedApprovals((p) => ({ ...p, [id]: decision }));
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'approval', id, decision }));
+  };
+
+  const handleStopAgent = () => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'stop' }));
+  };
+
+  // Open a project chosen in the modal (folder / clone / zip / new)
+  const handleOpenProject = async (path: string) => {
+    try {
+      await handleChangeWorkspace(path);
+    } catch (e: any) {
+      setRunError(e.message || String(e));
+    }
   };
 
   // Send Prompt to Agent
-  const handleSendMessage = (prompt: string) => {
+  const handleSendMessage = (prompt: string, attachments: Attachment[] = []) => {
     setIsRunning(true);
     setSelectedFile(null);
 
@@ -189,7 +290,7 @@ export const App: React.FC = () => {
     const userStep: AgentStepUpdate = {
       step_type: 'user',
       title: 'User Request',
-      content: prompt
+      content: prompt + (attachments.length ? '\n\n📎 ' + attachments.map((a) => a.path).join(', ') : '')
     };
     setSteps((prev) => [...prev, userStep]);
     setActiveStep(userStep);
@@ -212,7 +313,9 @@ export const App: React.FC = () => {
       prompt,
       workspace_dir: activeWorkspace,
       model: selectedModel,
-      session_id: activeSessionId
+      session_id: activeSessionId,
+      attachments,
+      approval_mode: approvalMode
     };
 
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -244,37 +347,57 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0d1117] text-[#c9d1d9]">
-      {/* Top Banner: Dynamic Hardware Specs & Active Model */}
-      <HardwareBanner
-        profile={profile}
-        selectedModel={selectedModel}
-        onSelectModel={setSelectedModel}
-        onRefreshProfile={() => fetchHardwareProfile().then(setProfile)}
-      />
+    <div className="app-bg flex flex-col h-screen w-screen overflow-hidden text-fg1">
+      <div className="flex items-center">
+        <div className="flex-1 min-w-0">
+          <HardwareBanner
+            profile={profile}
+            selectedModel={selectedModel}
+            onSelectModel={setSelectedModel}
+            onRefreshProfile={() => fetchHardwareProfile().then(setProfile)}
+          />
+        </div>
+        <div className="flex items-center gap-1 pr-3">
+          <ThemeMenu />
+          <button onClick={() => setShowSidebar((v) => !v)} title="Toggle sidebar" className={`p-1.5 rounded-lg border border-line hover:text-white ${showSidebar ? 'text-violet-300 bg-violet-500/10' : 'text-fg4'}`}>
+            <PanelLeft className="w-4 h-4" />
+          </button>
+          <button onClick={() => setShowFiles((v) => !v)} title="Toggle file explorer" className={`p-1.5 rounded-lg border border-line hover:text-white ${showFiles ? 'text-violet-300 bg-violet-500/10' : 'text-fg4'}`}>
+            <PanelRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
 
-      {/* Main Multi-Pane Workspace */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar: Chat Sessions & Workspace Location */}
-        <Sidebar
-          sessions={sessions}
-          activeSessionId={activeSessionId}
-          activeWorkspace={activeWorkspace}
-          onSelectSession={handleSelectSession}
-          onNewSession={handleNewSession}
-          onDeleteSession={handleDeleteSession}
-          onChangeWorkspace={handleChangeWorkspace}
-        />
+      <div className="flex-1 flex overflow-hidden gap-2 p-2 pt-0">
+        {showSidebar && (
+          <div className="panel w-[15vw] min-w-[210px] max-w-[250px] shrink-0 h-full">
+            <Sidebar
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              activeWorkspace={activeWorkspace}
+              onSelectSession={handleSelectSession}
+              onNewSession={handleNewSession}
+              onDeleteSession={handleDeleteSession}
+              onChangeWorkspace={handleChangeWorkspace}
+              onOpenProject={() => setShowOpen(true)}
+            />
+          </div>
+        )}
 
-        {/* Center Pane: Agent ReAct Stream & Input */}
-        <div className="w-[440px] min-w-[340px] max-w-[550px] h-full flex flex-col">
+        <div className="panel w-[27vw] min-w-[310px] max-w-[470px] shrink-0 h-full flex flex-col">
           <ChatPane
             steps={steps}
             isRunning={isRunning}
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             availableModels={profile?.available_ollama_models || []}
+            workspace={activeWorkspace}
             onSendMessage={handleSendMessage}
+            onStop={handleStopAgent}
+            approvalMode={approvalMode}
+            onApprovalModeChange={changeApprovalMode}
+            resolvedApprovals={resolvedApprovals}
+            onApproval={handleApproval}
             onSelectResult={(step) => {
               setActiveStep(step);
               setSelectedFile(null);
@@ -282,27 +405,46 @@ export const App: React.FC = () => {
           />
         </div>
 
-        {/* Center-Right Pane: Execution Inspector / Diff Viewer / Live Preview */}
-        <div className="flex-1 h-full overflow-hidden border-r border-[#30363d]">
+        <div className="panel flex-1 min-w-0 h-full">
           <WorkspaceViewer
             activeItem={activeStep}
             selectedFilePath={selectedFile}
             activeWorkspace={activeWorkspace}
+            process={proc}
+            projectInfo={projectInfo}
+            runBusy={runBusy}
+            runError={runError}
+            onRun={handleRun}
+            onStop={handleStop}
+            onAskAgent={handleSendMessage}
+            agentBusy={isRunning}
+            onFileSaved={() => refreshTree(activeWorkspace)}
           />
         </div>
 
-        {/* Far-Right Pane: Project File Explorer */}
-        <div className="w-64 h-full">
-          <FileExplorer
-            tree={fileTree}
-            onRefresh={() => refreshTree(activeWorkspace)}
-            onSelectFile={(path) => {
-              setSelectedFile(path);
-              setActiveStep(null);
-            }}
-          />
-        </div>
+        {showFiles && (
+          <div className="panel w-[14vw] min-w-[180px] max-w-[230px] shrink-0 h-full">
+            <FileExplorer
+              tree={fileTree}
+              onRefresh={() => refreshTree(activeWorkspace)}
+              onSelectFile={(path) => {
+                setSelectedFile(path);
+                setActiveStep(null);
+              }}
+            />
+          </div>
+        )}
       </div>
+
+      {showOpen && (
+        <OpenProjectModal
+          env={env}
+          currentPath={activeWorkspace}
+          onClose={() => setShowOpen(false)}
+          onOpen={handleOpenProject}
+        />
+      )}
+      <Toaster />
     </div>
   );
 };

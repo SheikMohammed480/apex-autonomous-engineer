@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Session } from '../services/api';
-import { Plus, Folder, FolderPlus, MessageSquare, Trash2, ChevronRight, HardDrive } from 'lucide-react';
+import { Plus, Folder, FolderPlus, FolderOpen, MessageSquare, Trash2, ChevronRight, HardDrive } from 'lucide-react';
 
 interface Props {
   sessions: Session[];
@@ -10,6 +10,7 @@ interface Props {
   onNewSession: (workspacePath?: string) => void;
   onDeleteSession: (sessionId: string) => void;
   onChangeWorkspace: (newPath: string) => void;
+  onOpenProject: () => void;
 }
 
 export const Sidebar: React.FC<Props> = ({
@@ -19,10 +20,15 @@ export const Sidebar: React.FC<Props> = ({
   onSelectSession,
   onNewSession,
   onDeleteSession,
-  onChangeWorkspace
+  onChangeWorkspace,
+  onOpenProject
 }) => {
   const [isChangingFolder, setIsChangingFolder] = useState(false);
   const [folderInput, setFolderInput] = useState(activeWorkspace);
+
+  React.useEffect(() => {
+    setFolderInput(activeWorkspace);
+  }, [activeWorkspace]);
 
   const handleFolderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,34 +39,42 @@ export const Sidebar: React.FC<Props> = ({
   };
 
   return (
-    <div className="w-64 h-full bg-[#161b22] border-r border-[#30363d] flex flex-col text-xs">
+    <div className="w-full h-full flex flex-col text-xs">
       {/* Brand Header */}
-      <div className="flex items-center gap-2.5 px-3 py-3 border-b border-[#30363d] bg-[#161b22]">
+      <div className="flex items-center gap-2.5 px-3 py-3 border-b border-line bg-ink-2">
         <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-md shadow-purple-500/20">
-          <HardDrive className="w-4 h-4 text-white" />
+          <HardDrive className="w-4 h-4 text-fg0" />
         </div>
         <div>
           <div className="flex items-center gap-1.5">
-            <span className="font-bold text-sm tracking-wide text-white">Apex Agent</span>
+            <span className="font-bold text-sm tracking-wide text-fg0">Apex Agent</span>
             <span className="text-[9px] bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold px-1.5 py-0.2 rounded-full">v2.0</span>
           </div>
-          <span className="text-[10px] text-gray-400 block font-mono">Autonomous AI Engineer</span>
+          <span className="text-[10px] text-fg3 block font-mono">Autonomous AI Engineer</span>
         </div>
       </div>
 
       {/* Top Header: New Chat Button */}
-      <div className="p-3 border-b border-[#30363d] space-y-2">
+      <div className="p-3 border-b border-line space-y-2">
         <button
           onClick={() => onNewSession()}
-          className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 px-3 rounded flex items-center justify-center gap-2 transition-colors shadow-sm"
+          className="w-full grad-btn hover:brightness-110 text-white font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-2"
         >
           <Plus className="w-4 h-4" />
           <span>New Task / Project</span>
         </button>
 
+        <button
+          onClick={onOpenProject}
+          className="w-full bg-white/[0.04] hover:bg-white/[0.08] border border-line text-fg1 font-medium py-2 px-3 rounded-xl flex items-center justify-center gap-2 transition-colors"
+        >
+          <FolderOpen className="w-4 h-4 text-amber-400" />
+          <span>Open / Clone Project</span>
+        </button>
+
         {/* Active Project Location Card */}
-        <div className="bg-[#0d1117] border border-[#30363d] rounded p-2">
-          <div className="flex items-center justify-between text-gray-400 mb-1">
+        <div className="bg-ink-1/70 border border-line rounded-xl p-2.5">
+          <div className="flex items-center justify-between text-fg3 mb-1">
             <span className="flex items-center gap-1 font-semibold uppercase text-[10px] tracking-wider">
               <Folder className="w-3 h-3 text-amber-400" />
               Project Folder
@@ -80,7 +94,7 @@ export const Sidebar: React.FC<Props> = ({
                 value={folderInput}
                 onChange={(e) => setFolderInput(e.target.value)}
                 placeholder="C:\Projects\my-app"
-                className="w-full bg-[#161b22] border border-[#30363d] rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:border-blue-500"
+                className="w-full bg-ink-2 border border-line rounded px-2 py-1 text-[11px] text-fg0 focus:outline-none focus:border-blue-500"
               />
               <button
                 type="submit"
@@ -92,7 +106,7 @@ export const Sidebar: React.FC<Props> = ({
           ) : (
             <div
               title={activeWorkspace}
-              className="font-mono text-[11px] text-gray-300 truncate"
+              className="font-mono text-[11px] text-fg2 truncate"
             >
               {activeWorkspace}
             </div>
@@ -102,13 +116,13 @@ export const Sidebar: React.FC<Props> = ({
 
       {/* Chat History Section */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        <div className="px-2 py-1 text-[10px] uppercase font-semibold text-gray-500 tracking-wider flex items-center gap-1">
+        <div className="px-2 py-1 text-[10px] uppercase font-semibold text-fg4 tracking-wider flex items-center gap-1">
           <MessageSquare className="w-3 h-3" />
           <span>Chat History</span>
         </div>
 
         {sessions.length === 0 ? (
-          <div className="p-4 text-center text-gray-500 text-[11px]">
+          <div className="p-4 text-center text-fg4 text-[11px]">
             No previous sessions. Start a new task!
           </div>
         ) : (
@@ -118,15 +132,15 @@ export const Sidebar: React.FC<Props> = ({
               <div
                 key={s.id}
                 onClick={() => onSelectSession(s)}
-                className={`group px-2.5 py-2 rounded flex items-center justify-between cursor-pointer transition-colors ${
+                className={`group px-2.5 py-2 rounded-xl flex items-center justify-between cursor-pointer transition-colors ${
                   isActive
-                    ? 'bg-[#21262d] text-white font-medium border border-[#30363d]'
-                    : 'text-gray-400 hover:bg-[#1f242c] hover:text-gray-200'
+                    ? 'bg-violet-500/10 text-white font-medium border border-violet-500/30'
+                    : 'text-fg3 hover:bg-ink-3 hover:text-fg1'
                 }`}
               >
                 <div className="truncate flex-1 pr-2">
                   <div className="truncate text-[11px]">{s.title || 'Untitled Session'}</div>
-                  <div className="text-[10px] text-gray-500 truncate flex items-center gap-1 mt-0.5">
+                  <div className="text-[10px] text-fg4 truncate flex items-center gap-1 mt-0.5">
                     <Folder className="w-2.5 h-2.5" />
                     <span>{s.workspace_dir.split(/[\\/]/).pop()}</span>
                   </div>
@@ -137,7 +151,7 @@ export const Sidebar: React.FC<Props> = ({
                     e.stopPropagation();
                     onDeleteSession(s.id);
                   }}
-                  className="opacity-0 group-hover:opacity-100 hover:text-rose-400 p-1 text-gray-500 transition-opacity"
+                  className="opacity-0 group-hover:opacity-100 hover:text-rose-400 p-1 text-fg4 transition-opacity"
                   title="Delete Session"
                 >
                   <Trash2 className="w-3 h-3" />

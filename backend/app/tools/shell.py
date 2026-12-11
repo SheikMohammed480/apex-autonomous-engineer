@@ -4,7 +4,7 @@ import subprocess
 from typing import Dict, Any
 
 
-async def run_command(workspace_dir: str, command: str, timeout_seconds: int = 45) -> Dict[str, Any]:
+async def run_command(workspace_dir: str, command: str, timeout_seconds: int = 120) -> Dict[str, Any]:
     """
     Executes a shell command asynchronously in the workspace directory with timeout
     and output size limits to avoid bloating context.
@@ -17,7 +17,8 @@ async def run_command(workspace_dir: str, command: str, timeout_seconds: int = 4
             *shell_cmd,
             cwd=workspace_dir,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
+            stderr=asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.DEVNULL
         )
 
         try:
@@ -50,7 +51,10 @@ async def run_command(workspace_dir: str, command: str, timeout_seconds: int = 4
             }
         except asyncio.TimeoutError:
             try:
-                process.kill()
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=15)
+                else:
+                    process.kill()
             except Exception:
                 pass
             return {

@@ -17,6 +17,12 @@
 - 📂 **Workspace Tree Explorer**: Real-time project file browser with on-the-fly project directory switching.
 - 💬 **Session Chat History**: Full multi-task SQLite memory with auto-generated session titles based on user prompts.
 
+- 📂 **Open / Clone / Upload / New project**: open any folder (local), clone a Git repo, upload a `.zip`, or start empty - works both cloned and hosted.
+- ▶️ **Run & Preview**: one-click Run auto-detects Node / Python / static projects, installs dependencies, streams logs and shows the running app in the preview (proxied, so it works on hosted deployments too).
+- ⬇️ **Download ZIP**: export the whole project (without `node_modules` / `venv` / `.git`) at any time.
+- 🧠 **More autonomous agent**: remembers earlier turns in a session, can start/monitor/stop dev servers (`start_server`, `server_logs`, `stop_server`), list/delete files, and runs up to 40 steps.
+- 🔒 **Hosted mode** (`HOSTED_MODE=true`, set in the Dockerfile/Render config): projects are confined to `WORKSPACES_ROOT`; the server disk cannot be browsed.
+
 ---
 
 ## 🖥️ Dynamic Hardware Adaptation Matrix

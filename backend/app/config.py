@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     REQUIRE_SHELL_APPROVAL: bool = False
     GROQ_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
+    # Hosted mode: confine every project to WORKSPACES_ROOT (no browsing/opening arbitrary server folders).
+    HOSTED_MODE: bool = False
+    WORKSPACES_ROOT: Optional[str] = None
     HOST: str = "127.0.0.1"
     PORT: int = 8000
 
@@ -23,3 +26,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def workspaces_root() -> Path:
+    """Default folder where projects live (cloned/uploaded/new projects go here)."""
+    root = Path(settings.WORKSPACES_ROOT) if settings.WORKSPACES_ROOT else Path(settings.WORKSPACE_DIR) / "workspace"
+    root.mkdir(parents=True, exist_ok=True)
+    return root.resolve()

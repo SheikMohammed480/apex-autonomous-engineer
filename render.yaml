@@ -12,5 +12,7 @@ services:
         sync: false
       - key: AGENT_MODEL
         value: gemini-3.5-flash
+      - key: HOSTED_MODE
+        value: "true"
       - key: REQUIRE_SHELL_APPROVAL
         value: "false"

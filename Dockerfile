@@ -19,6 +19,9 @@ FROM python:3.10-slim
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PORT=8000
+# Hosted: projects are confined to /app/workspace; clone/upload/download instead of browsing the server disk
+ENV HOSTED_MODE=true
+ENV WORKSPACES_ROOT=/app/workspace
 
 WORKDIR /app
 
@@ -26,6 +29,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
+    nodejs \
+    npm \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python requirements

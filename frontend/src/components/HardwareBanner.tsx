@@ -53,26 +53,20 @@ export const HardwareBanner: React.FC<Props> = ({
 
   return (
     <>
-      <div className="bg-[#161b22] border-b border-[#30363d] px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex items-center gap-1.5 text-gray-300">
-            <Cpu className="w-3.5 h-3.5 text-blue-400" />
-            <span className="font-medium text-white">{profile.cpu_name}</span>
-            <span className="text-gray-500">({profile.cpu_cores}C / {profile.cpu_threads}T)</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-gray-300">
+      <div className="px-3 py-2.5 text-xs flex items-center justify-between gap-2 overflow-hidden">
+        <div className="flex items-center gap-2 flex-nowrap">
+          <div className="flex items-center gap-1.5 text-fg2 bg-white/[0.03] border border-line rounded-full px-2.5 py-1">
             <HardDrive className="w-3.5 h-3.5 text-purple-400" />
-            <span>RAM: <strong className="text-white">{profile.total_ram_gb} GB</strong></span>
+            <span>RAM: <strong className="text-fg0">{profile.total_ram_gb} GB</strong></span>
           </div>
 
-          <div className="flex items-center gap-1.5 text-gray-300">
+          <div className="flex items-center gap-1.5 text-fg2 bg-white/[0.03] border border-line rounded-full px-2.5 py-1">
             <Zap className="w-3.5 h-3.5 text-yellow-400" />
-            <span>GPU: <strong className="text-white">{profile.gpu_name}</strong></span>
-            {profile.vram_gb > 0 && <span className="text-gray-400">({profile.vram_gb} GB VRAM)</span>}
+            <span>GPU: <strong className="text-fg0">{profile.gpu_name}</strong></span>
+            {profile.vram_gb > 0 && <span className="text-fg3">({profile.vram_gb} GB VRAM)</span>}
           </div>
 
-          <div className="flex items-center gap-1 text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 rounded px-2 py-0.5 font-mono">
+          <div className="hidden 2xl:flex items-center gap-1 text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 rounded-full px-2.5 py-1 font-mono">
             <ShieldCheck className="w-3 h-3" />
             <span>{profile.recommended_tier}</span>
           </div>
@@ -83,19 +77,19 @@ export const HardwareBanner: React.FC<Props> = ({
           {profile.gemini_configured ? (
             <button
               onClick={() => { setApiKeyInput(''); setModalType('gemini'); }}
-              className="flex items-center gap-1.5 bg-blue-950/60 text-blue-300 border border-blue-600/60 rounded px-2.5 py-1 text-xs hover:bg-blue-900/60 transition"
+              className="flex items-center gap-1.5 bg-blue-950/60 text-blue-300 border border-blue-600/60 rounded-full px-3 py-1 text-xs hover:bg-blue-900/60 transition"
               title="Google Gemini Cloud Active (1,000,000 Free TPM)"
             >
               <Sparkles className="w-3 h-3 fill-blue-300 text-blue-300" />
-              <span>Gemini 2.5 Active (1M TPM)</span>
+              <span>Gemini</span>
             </button>
           ) : (
             <button
               onClick={() => { setApiKeyInput(''); setModalType('gemini'); }}
-              className="flex items-center gap-1.5 bg-blue-950/70 text-blue-300 border border-blue-500/60 rounded px-2.5 py-1 text-xs hover:bg-blue-900/70 transition font-medium"
+              className="flex items-center gap-1.5 bg-blue-950/70 text-blue-300 border border-blue-500/60 rounded-full px-3 py-1 text-xs hover:bg-blue-900/70 transition font-medium"
             >
               <Key className="w-3 h-3" />
-              <span>Free Gemini Key (1M TPM)</span>
+              <span>Add Gemini key</span>
             </button>
           )}
 
@@ -103,29 +97,29 @@ export const HardwareBanner: React.FC<Props> = ({
           {profile.groq_configured ? (
             <button
               onClick={() => { setApiKeyInput(''); setModalType('groq'); }}
-              className="flex items-center gap-1.5 bg-emerald-950/60 text-emerald-400 border border-emerald-700/60 rounded px-2.5 py-1 text-xs hover:bg-emerald-900/60 transition"
+              className="flex items-center gap-1.5 bg-emerald-950/60 text-emerald-400 border border-emerald-700/60 rounded-full px-3 py-1 text-xs hover:bg-emerald-900/60 transition"
               title="Groq Cloud Active"
             >
               <Zap className="w-3 h-3 fill-emerald-400" />
-              <span>Groq Active</span>
+              <span>Groq</span>
             </button>
           ) : (
             <button
               onClick={() => { setApiKeyInput(''); setModalType('groq'); }}
-              className="flex items-center gap-1.5 bg-amber-950/70 text-amber-300 border border-amber-600/60 rounded px-2.5 py-1 text-xs hover:bg-amber-900/70 transition font-medium"
+              className="flex items-center gap-1.5 bg-amber-950/70 text-amber-300 border border-amber-600/60 rounded-full px-3 py-1 text-xs hover:bg-amber-900/70 transition font-medium"
             >
               <Key className="w-3 h-3" />
-              <span>Free Groq Key</span>
+              <span>Add Groq key</span>
             </button>
           )}
 
           {/* Model Selector */}
           <div className="flex items-center gap-2">
-            <span className="text-gray-400">Active Model:</span>
+            <span className="text-fg4">Model</span>
             <select
               value={selectedModel}
               onChange={(e) => onSelectModel(e.target.value)}
-              className="bg-[#0d1117] border border-[#30363d] rounded px-2.5 py-1 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
+              className="bg-ink-1 border border-line rounded-full px-3 py-1 text-xs text-fg0 focus:outline-none focus:border-blue-500 font-mono"
             >
               {profile.available_ollama_models.map((m) => {
                 const isGemini = m.includes('gemini');
@@ -174,28 +168,28 @@ export const HardwareBanner: React.FC<Props> = ({
       {/* Cloud API Key Setup Modal */}
       {modalType && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#161b22] border border-[#30363d] rounded-xl max-w-md w-full p-5 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-[#30363d]">
+          <div className="bg-ink-2 border border-line rounded-xl max-w-md w-full p-5 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-line">
               <div className="flex items-center gap-2">
                 {modalType === 'gemini' ? (
                   <>
                     <div className="w-7 h-7 rounded-lg bg-blue-950/80 border border-blue-600/60 flex items-center justify-center text-blue-400">
                       <Sparkles className="w-4 h-4 fill-blue-400" />
                     </div>
-                    <h3 className="text-sm font-semibold text-white">Google Gemini 2.5 (1M Free TPM)</h3>
+                    <h3 className="text-sm font-semibold text-fg0">Google Gemini 2.5 (1M Free TPM)</h3>
                   </>
                 ) : (
                   <>
                     <div className="w-7 h-7 rounded-lg bg-orange-950/80 border border-orange-700/60 flex items-center justify-center text-orange-400">
                       <Zap className="w-4 h-4 fill-orange-400" />
                     </div>
-                    <h3 className="text-sm font-semibold text-white">Groq Cloud Integration (100% Free)</h3>
+                    <h3 className="text-sm font-semibold text-fg0">Groq Cloud Integration (100% Free)</h3>
                   </>
                 )}
               </div>
               <button
                 onClick={() => setModalType(null)}
-                className="text-gray-400 hover:text-white transition p-1"
+                className="text-fg3 hover:text-fg0 transition p-1"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -204,13 +198,13 @@ export const HardwareBanner: React.FC<Props> = ({
             <form onSubmit={handleSaveKey} className="mt-4 space-y-4">
               {modalType === 'gemini' ? (
                 <>
-                  <p className="text-xs text-gray-300 leading-relaxed">
+                  <p className="text-xs text-fg2 leading-relaxed">
                     Google Gemini 2.5 Flash provides <strong>frontier-class coding intelligence</strong> with a massive <strong>1,000,000 Tokens Per Minute quota</strong> — 125x larger than Groq, with no rate limit bottlenecks.
                   </p>
 
-                  <div className="bg-[#0d1117] border border-[#30363d] rounded-lg p-3 text-xs text-gray-400 space-y-1">
+                  <div className="bg-ink-1 border border-line rounded-lg p-3 text-xs text-fg3 space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-white font-medium">How to get your free key:</span>
+                      <span className="text-fg0 font-medium">How to get your free key:</span>
                       <a
                         href="https://aistudio.google.com/app/apikey"
                         target="_blank"
@@ -221,7 +215,7 @@ export const HardwareBanner: React.FC<Props> = ({
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
-                    <ol className="list-decimal list-inside space-y-0.5 text-gray-400 pt-1">
+                    <ol className="list-decimal list-inside space-y-0.5 text-fg3 pt-1">
                       <li>Sign in with your Google account.</li>
                       <li>Click <strong>Create API Key</strong>.</li>
                       <li>Paste the key below.</li>
@@ -230,14 +224,14 @@ export const HardwareBanner: React.FC<Props> = ({
                 </>
               ) : (
                 <>
-                  <p className="text-xs text-gray-300 leading-relaxed">
+                  <p className="text-xs text-fg2 leading-relaxed">
                     Groq LPUs deliver <strong>300+ tokens/second</strong> running open models.
                     Produces fast code with <strong>zero CPU/GPU load</strong> on your laptop.
                   </p>
 
-                  <div className="bg-[#0d1117] border border-[#30363d] rounded-lg p-3 text-xs text-gray-400 space-y-1">
+                  <div className="bg-ink-1 border border-line rounded-lg p-3 text-xs text-fg3 space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-white font-medium">How to get your free key:</span>
+                      <span className="text-fg0 font-medium">How to get your free key:</span>
                       <a
                         href="https://console.groq.com/keys"
                         target="_blank"
@@ -248,7 +242,7 @@ export const HardwareBanner: React.FC<Props> = ({
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
-                    <ol className="list-decimal list-inside space-y-0.5 text-gray-400 pt-1">
+                    <ol className="list-decimal list-inside space-y-0.5 text-fg3 pt-1">
                       <li>Sign in with Google / GitHub.</li>
                       <li>Click <strong>API Keys</strong> &rarr; <strong>Create API Key</strong>.</li>
                       <li>Paste the key below.</li>
@@ -258,7 +252,7 @@ export const HardwareBanner: React.FC<Props> = ({
               )}
 
               <div>
-                <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                <label className="block text-xs font-medium text-fg2 mb-1.5">
                   {modalType === 'gemini' ? 'Google AI Studio Key' : 'Groq API Key'}
                 </label>
                 <input
@@ -266,7 +260,7 @@ export const HardwareBanner: React.FC<Props> = ({
                   placeholder={modalType === 'gemini' ? 'AQ...' : 'gsk_...'}
                   value={apiKeyInput}
                   onChange={(e) => setApiKeyInput(e.target.value)}
-                  className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
+                  className="w-full bg-ink-1 border border-line rounded-lg px-3 py-2 text-xs text-fg0 placeholder-fg4 focus:outline-none focus:border-blue-500 font-mono"
                   autoFocus
                 />
               </div>
@@ -288,7 +282,7 @@ export const HardwareBanner: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  className="px-3 py-1.5 text-xs text-gray-400 hover:text-white transition"
+                  className="px-3 py-1.5 text-xs text-fg3 hover:text-fg0 transition"
                 >
                   Cancel
                 </button>

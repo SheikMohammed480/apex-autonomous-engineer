@@ -30,14 +30,14 @@ export const FileExplorer: React.FC<Props> = ({ tree, onRefresh, onSelectFile })
                 onSelectFile(item.abs_path || item.path);
               }
             }}
-            className="flex items-center gap-1.5 py-1 px-1.5 rounded hover:bg-[#21262d] cursor-pointer text-xs text-gray-300 hover:text-white transition-colors"
+            className="flex items-center gap-1.5 py-1 px-1.5 rounded hover:bg-ink-4 cursor-pointer text-xs text-fg2 hover:text-fg0 transition-colors"
           >
             {isDir ? (
               <>
                 {isOpen ? (
-                  <ChevronDown className="w-3 h-3 text-gray-500" />
+                  <ChevronDown className="w-3 h-3 text-fg4" />
                 ) : (
-                  <ChevronRight className="w-3 h-3 text-gray-500" />
+                  <ChevronRight className="w-3 h-3 text-fg4" />
                 )}
                 <Folder className="w-3.5 h-3.5 text-amber-400" />
               </>
@@ -59,14 +59,14 @@ export const FileExplorer: React.FC<Props> = ({ tree, onRefresh, onSelectFile })
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#0d1117] border-l border-[#30363d] text-xs">
-      <div className="px-3 py-2 bg-[#161b22] border-b border-[#30363d] flex items-center justify-between">
-        <span className="font-semibold text-gray-300 uppercase tracking-wider text-[10px]">
+    <div className="flex flex-col h-full text-xs">
+      <div className="px-3 py-2.5 border-b border-line flex items-center justify-between">
+        <span className="font-semibold text-fg2 uppercase tracking-wider text-[10px]">
           Workspace Files
         </span>
         <button
           onClick={onRefresh}
-          className="text-gray-400 hover:text-white p-1 rounded hover:bg-[#30363d]"
+          className="text-fg3 hover:text-fg0 p-1 rounded hover:bg-line"
           title="Refresh File Tree"
         >
           <RefreshCw className="w-3 h-3" />
@@ -75,7 +75,7 @@ export const FileExplorer: React.FC<Props> = ({ tree, onRefresh, onSelectFile })
 
       <div className="flex-1 overflow-y-auto p-2">
         {tree.length === 0 ? (
-          <div className="p-4 text-center text-gray-500 text-[11px]">
+          <div className="p-4 text-center text-fg4 text-[11px]">
             No files in project yet. The agent will create files as it executes tasks.
           </div>
         ) : (

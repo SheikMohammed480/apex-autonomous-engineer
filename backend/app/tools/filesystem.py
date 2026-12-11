@@ -5,10 +5,8 @@ from typing import Optional
 
 def resolve_path(workspace_dir: str, rel_path: str) -> Path:
     """Ensures the target path is resolved relative to the workspace directory."""
-    path = Path(rel_path)
-    if path.is_absolute():
-        return path
-    return (Path(workspace_dir) / path).resolve()
+    from app.projects import safe_join
+    return safe_join(workspace_dir, rel_path)
 
 
 def read_file(workspace_dir: str, path: str, start_line: Optional[int] = None, end_line: Optional[int] = None) -> str:
@@ -86,3 +84,31 @@ def apply_diff(workspace_dir: str, path: str, search_block: str, replace_block: 
         return f"Success: Diff applied cleanly to '{path}'."
     except Exception as e:
         return f"Error applying diff to '{path}': {str(e)}"
+
+
+def list_dir(workspace_dir: str, path: str = ".") -> str:
+    """Lists the immediate contents of a folder."""
+    target = resolve_path(workspace_dir, path or ".")
+    if not target.is_dir():
+        return f"Error: '{path}' is not a directory."
+    rows = []
+    for e in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+        if e.name in {".git", "node_modules", "__pycache__", "venv", ".venv"}:
+            continue
+        rows.append(f"{'[dir] ' if e.is_dir() else '      '}{e.name}")
+    return f"=== {path or '.'} ===\n" + ("\n".join(rows[:200]) or "(empty)")
+
+
+def delete_path(workspace_dir: str, path: str) -> str:
+    """Deletes a file or folder inside the workspace."""
+    import shutil
+    target = resolve_path(workspace_dir, path)
+    if target == Path(workspace_dir).resolve():
+        return "Error: refusing to delete the project root."
+    if not target.exists():
+        return f"Error: '{path}' does not exist."
+    if target.is_dir():
+        shutil.rmtree(target)
+    else:
+        target.unlink()
+    return f"Success: deleted '{path}'."

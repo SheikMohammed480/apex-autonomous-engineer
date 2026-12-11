@@ -15,6 +15,7 @@ class AgentRequest(BaseModel):
     model: Optional[str] = None
     session_id: Optional[str] = None
     allow_shell_commands: bool = True
+    attachments: List[Dict[str, Any]] = []
 
 
 class ToolExecutionRequest(BaseModel):
@@ -56,3 +57,40 @@ class GroqKeyRequest(BaseModel):
 class GeminiKeyRequest(BaseModel):
     api_key: str
 
+
+
+class CloneRequest(BaseModel):
+    url: str
+    name: Optional[str] = None
+
+
+class NewProjectRequest(BaseModel):
+    name: str
+
+
+class RunRequest(BaseModel):
+    workspace_dir: str
+    command: Optional[str] = None
+    install: bool = True
+
+
+class StopRequest(BaseModel):
+    process_id: Optional[str] = None
+    workspace_dir: Optional[str] = None
+
+
+class FileSaveRequest(BaseModel):
+    workspace_dir: str
+    path: str
+    content: str
+
+
+class CheckpointRequest(BaseModel):
+    workspace_dir: str
+    label: Optional[str] = None
+    id: Optional[str] = None
+
+
+class TerminalRequest(BaseModel):
+    workspace_dir: str
+    command: str

@@ -26,3 +26,7 @@ backend/*.db
 *.log
 .DS_Store
 Thumbs.db
+
+# Agent checkpoints
+backend/.checkpoints/
+workspace/.apex-server.log

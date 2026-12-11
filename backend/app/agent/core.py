@@ -6,10 +6,12 @@ from app.ollama_client import OllamaClient
 from app.groq_client import GroqClient
 from app.gemini_client import GeminiClient
 from app.agent.prompts import SYSTEM_PROMPT
-from app.agent.context import generate_repo_map, compact_messages
+from app.agent.context import generate_repo_map, compact_messages, build_history
 from app.tools.registry import TOOL_DEFINITIONS, dispatch_tool_call
 from app.schemas import AgentStepUpdate
 from app.db import save_step
+from app.attachments import build_user_content
+from app.approvals import assess
 from app.agent.errors import humanize_agent_error
 
 logger = logging.getLogger("agent.core")
@@ -117,7 +119,9 @@ class AgentEngine:
         workspace_dir: str,
         model: Optional[str] = None,
         session_id: Optional[str] = None,
-        max_turns: int = 25
+        max_turns: int = 40,
+        attachments: Optional[List[Dict[str, Any]]] = None,
+        approve: Optional[Any] = None
     ) -> AsyncGenerator[AgentStepUpdate, None]:
         active_model = model or self.default_model
         repo_map = generate_repo_map(workspace_dir)
@@ -127,9 +131,30 @@ class AgentEngine:
             f"{repo_map}\n"
         )
 
+        hist = build_history(session_id, budget_chars=80000 if is_gemini_model(active_model) else 18000) if session_id else {"messages": [], "last_state": None}
+        history = hist["messages"]
+        resume_note = None
+        if hist["last_state"] and hist["last_state"] != "COMPLETED":
+            resume_note = {
+                "role": "system",
+                "content": (
+                    "RESUME NOTICE: your previous request in this conversation was NOT finished "
+                    f"({hist['last_state'].replace('_', ' ').lower()}); the record above shows exactly what was already done. "
+                    "If the user's new message asks you to continue / resume / retry / go on (in any wording), pick the task up "
+                    "from the exact point where it stopped: do NOT start over, do NOT redo steps that already succeeded, "
+                    "and do not ask the user to repeat the task. If you are unsure of the project's current state, check it "
+                    "quickly with list_dir / read_file / server_logs first. If the new message is a different request, do that instead."
+                ),
+            }
+        user_content, display_suffix = build_user_content(
+            workspace_dir, prompt, attachments or [], vision=is_gemini_model(active_model)
+        )
+        shown_prompt = prompt + display_suffix
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": full_system_prompt},
-            {"role": "user", "content": prompt}
+            *history,
+            *([resume_note] if resume_note else []),
+            {"role": "user", "content": user_content}
         ]
 
         if session_id:
@@ -137,7 +162,7 @@ class AgentEngine:
                 session_id=session_id,
                 step_type="user",
                 title="User Request",
-                content=prompt
+                content=shown_prompt
             )
             save_step(
                 session_id=session_id,
@@ -149,7 +174,7 @@ class AgentEngine:
         yield AgentStepUpdate(
             step_type="user",
             title="User Request",
-            content=prompt
+            content=shown_prompt
         )
 
         yield AgentStepUpdate(
@@ -158,6 +183,7 @@ class AgentEngine:
             content=f"Starting task using model **{active_model}** in workspace `{workspace_dir}`."
         )
 
+        pinned_count = len(messages)
         turn = 0
         last_tool_signature = None
         consecutive_repeats = 0
@@ -168,7 +194,7 @@ class AgentEngine:
             if is_gemini_model(active_model):
                 compacted = messages  # Gemini 2.5 has 1,000,000 token context and 1M TPM, never prune
             else:
-                compacted = compact_messages(messages)
+                compacted = compact_messages(messages, pinned=pinned_count)
 
             try:
                 if is_gemini_model(active_model):
@@ -315,11 +341,40 @@ class AgentEngine:
                     tool_args=fn_args if isinstance(fn_args, dict) else {"raw": str(fn_args)}
                 )
 
-                result_str = await dispatch_tool_call(
-                    workspace_dir=workspace_dir,
-                    tool_name=fn_name,
-                    arguments=fn_args if isinstance(fn_args, dict) else {}
-                )
+                result_str = None
+                gated_cmd = None
+                if fn_name == "run_command" and isinstance(fn_args, dict):
+                    gated_cmd = fn_args.get("command", "")
+                elif fn_name == "start_server":
+                    from app.projects import detect_project
+                    info = detect_project(workspace_dir)
+                    gated_cmd = (fn_args.get("command") if isinstance(fn_args, dict) else None) or info.get("run") or ""
+                    if info.get("install") and not (isinstance(fn_args, dict) and fn_args.get("command")):
+                        gated_cmd = f"{info['install']} && {gated_cmd}"
+                    if not gated_cmd:
+                        gated_cmd = None
+                if gated_cmd is not None:
+                    verdict = assess(gated_cmd, workspace_dir)
+                    if verdict["level"] == "blocked":
+                        result_str = ("[Blocked by safety policy] " + " ".join(verdict["reasons"]) +
+                                      " This command will never be run. Choose a safer approach.")
+                    elif verdict["level"] == "ask":
+                        allowed = await approve(fn_name, fn_args, verdict) if approve else False
+                        if not allowed:
+                            result_str = ("[Denied] The user did not approve this command"
+                                          + ("" if approve else " (approval is unavailable in this connection)")
+                                          + ". Do not retry it; explain what you need or propose an alternative.")
+                            yield AgentStepUpdate(
+                                step_type="thought",
+                                title="Command not approved",
+                                content=f"`{gated_cmd}` was not run."
+                            )
+                if result_str is None:
+                    result_str = await dispatch_tool_call(
+                        workspace_dir=workspace_dir,
+                        tool_name=fn_name,
+                        arguments=fn_args if isinstance(fn_args, dict) else {}
+                    )
 
                 if session_id:
                     save_step(
