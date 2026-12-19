@@ -107,11 +107,12 @@ _OUTCOME_TEXT = {
 }
 
 
-def _render_run(steps: List[Dict[str, Any]], detailed: bool, status: Dict[str, str]) -> str:
+def _render_run(steps: List[Dict[str, Any]], detailed: bool, status: Dict[str, str]):
     """Turn the saved steps of one request into a readable record the model can resume from."""
-    lines: List[str] = ["[Record of the work done for the request above]"]
+    lines: List[str] = ["Reference notes on what you already did for the previous request (for your eyes only; never reproduce this format or these labels in a reply, just answer naturally):"]
     pending_call = False
     final_msg = ""
+    final_cut = False
     for m in steps:
         t = m.get("step_type")
         a = m.get("tool_args") if isinstance(m.get("tool_args"), dict) else {}
@@ -141,15 +142,19 @@ def _render_run(steps: List[Dict[str, Any]], detailed: bool, status: Dict[str, s
                 lines.append("  -> (that step failed)")
         elif t == "message":
             final_msg = m.get("content") or ""
+            final_cut = "interrupted" in (m.get("title") or "").lower()
     if pending_call and status["state"] != "COMPLETED":
         lines.append("  -> (no result recorded: the run was cut off while this was executing - check whether it took effect)")
+    reply = ""
     if final_msg and "Max Iterations" not in (steps[-1].get("title") or ""):
-        lines.append("- My final reply: " + final_msg[:1500])
+        reply = final_msg[:1500]
+        if final_cut:
+            lines.append("- Your last reply (shown right after this note) was cut off mid-way when the user pressed Stop. Pick up from exactly where it ends.")
     out = _OUTCOME_TEXT[status["state"]]
     if status["detail"]:
         out += f" Error: {status['detail']}"
     lines.append(out)
-    return "\n".join(lines)
+    return "\n".join(lines), reply
 
 
 def build_history(session_id: str, budget_chars: int = 30000) -> Dict[str, Any]:
@@ -177,15 +182,18 @@ def build_history(session_id: str, budget_chars: int = 30000) -> Dict[str, Any]:
     for i, run in enumerate(runs):
         status = _status_of(run["steps"])
         detailed = i >= len(runs) - 2          # the two latest requests keep full detail
-        text = _render_run(run["steps"], detailed, status)
-        pairs.append([{"role": "user", "content": run["prompt"]}, {"role": "assistant", "content": text}])
+        notes, reply = _render_run(run["steps"], detailed, status)
+        group = [{"role": "user", "content": run["prompt"]}, {"role": "system", "content": notes}]
+        if reply:
+            group.append({"role": "assistant", "content": reply})   # the model's real words, not a summary
+        pairs.append(group)
         last_state = status["state"]
 
     # Trim oldest requests first so the newest (possibly interrupted) work always survives.
     def size(ps): return sum(len(m["content"]) for p in ps for m in p)
     while len(pairs) > 1 and size(pairs) > budget_chars:
         pairs.pop(0)
-    last = pairs[-1][1]
+    last = pairs[-1][1]          # the notes message of the newest request
     if len(last["content"]) > budget_chars:  # one giant run: keep its end, where the resume point is
         last["content"] = "[...earlier part of this record omitted...]\n" + last["content"][-budget_chars:]
     return {"messages": [m for p in pairs for m in p], "last_state": last_state}

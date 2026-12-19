@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useReducer, useRef } from 'react';
+import { RunStore, Runtime } from './runs';
 import { Sidebar } from './components/Sidebar';
 import { HardwareBanner } from './components/HardwareBanner';
 import { ChatPane } from './components/ChatPane';
@@ -37,12 +38,8 @@ export const App: React.FC = () => {
   const [activeWorkspace, setActiveWorkspace] = useState<string>('');
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [steps, setSteps] = useState<AgentStepUpdate[]>([]);
-  const [activeStep, setActiveStep] = useState<AgentStepUpdate | null>(null);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileTree, setFileTree] = useState<FileTreeItem[]>([]);
-  const [isRunning, setIsRunning] = useState<boolean>(false);
-  const [ws, setWs] = useState<WebSocket | null>(null);
   const [env, setEnv] = useState<DefaultWorkspaceInfo | null>(null);
   const [showOpen, setShowOpen] = useState<boolean>(false);
   const [proc, setProc] = useState<RunProcess | null>(null);
@@ -52,9 +49,31 @@ export const App: React.FC = () => {
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
   const [showFiles, setShowFiles] = useState<boolean>(typeof window === 'undefined' || window.innerWidth >= 1280);
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto'>(() => (localStorage.getItem('apex-approval') === 'auto' ? 'auto' : 'ask'));
-  const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, string>>({});
   const workspaceRef = React.useRef<string>('');
   workspaceRef.current = activeWorkspace;
+  const activeIdRef = React.useRef<string | null>(null);
+  activeIdRef.current = activeSessionId;
+  const sessionsRef = React.useRef<Session[]>([]);
+  sessionsRef.current = sessions;
+
+  // Every chat has its own run (own WebSocket, steps, typing state) so chats can run in parallel
+  const hookRef = useRef<(step: AgentStepUpdate, rt: Runtime) => void>(() => {});
+  const storeRef = useRef<RunStore | null>(null);
+  if (!storeRef.current) storeRef.current = new RunStore({ onStep: (step, rt) => hookRef.current(step, rt) });
+  const store = storeRef.current;
+  const [, bump] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => store.subscribe(bump), [store]);
+
+  const rt = store.get(activeSessionId);
+  const steps: AgentStepUpdate[] = rt?.steps ?? [];
+  const activeStep: AgentStepUpdate | null = rt?.activeStep ?? null;
+  const isRunning = !!rt?.isRunning;
+  const streaming = rt?.streaming ?? null;
+  const resolvedApprovals = rt?.resolved ?? {};
+  const runningIds = store.runningIds();
+  const setActiveStep = (st: AgentStepUpdate | null) => {
+    if (activeSessionId) store.setActiveStep(activeSessionId, st);
+  };
 
   // Refresh workspace file tree
   const refreshTree = useCallback((path: string) => {
@@ -137,68 +156,28 @@ export const App: React.FC = () => {
       .catch((err) => console.error('Failed to initialise workspace:', err));
   }, []);
 
-  // WebSocket Connection
-  useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws/agent`;
-    const socket = new WebSocket(wsUrl);
-
-    socket.onopen = () => console.log('Connected to Agent WebSocket');
-
-    socket.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.error) {
-          setSteps((prev) => [
-            ...prev,
-            { step_type: 'error', title: 'Error', content: data.error }
-          ]);
-          setIsRunning(false);
-          return;
-        }
-
-        const step = data as AgentStepUpdate;
-
-        // Deduplicate optimistic user prompt
-        if (step.step_type === 'user') {
-          setSteps((prev) => {
-            const last = prev[prev.length - 1];
-            if (last && last.step_type === 'user' && last.content.trim() === step.content.trim()) {
-              return prev;
-            }
-            return [...prev, step];
-          });
-          return;
-        }
-
-        setSteps((prev) => [...prev, step]);
-        if (step.step_type !== 'approval') setActiveStep(step);
-
-        if (step.step_type === 'tool_result') {
-          // If a file was modified or created, refresh tree
-          if (step.tool_name === 'write_file' || step.tool_name === 'apply_diff') {
-            refreshTree(workspaceRef.current);
-          }
-          if (step.tool_name && ['run_command', 'delete_path', 'start_server', 'stop_server'].includes(step.tool_name)) {
-            refreshTree(workspaceRef.current);
-            refreshRun();
-          }
-        }
-
-        if (step.step_type === 'complete' || step.step_type === 'error') {
-          setIsRunning(false);
-          refreshTree(workspaceRef.current);
-          refreshRun();
-          fetchSessions().then(setSessions);
-        }
-      } catch (e) {
-        console.error('Error parsing WS message:', e);
+  // Side effects of steps arriving from any chat (active or background)
+  hookRef.current = (step, run) => {
+    const here = run.workspace.toLowerCase() === workspaceRef.current.toLowerCase();
+    if (step.step_type === 'tool_result' && here) {
+      if (step.tool_name === 'write_file' || step.tool_name === 'apply_diff') refreshTree(run.workspace);
+      if (step.tool_name && ['run_command', 'delete_path', 'start_server', 'stop_server'].includes(step.tool_name)) {
+        refreshTree(run.workspace);
+        refreshRun();
       }
-    };
-
-    setWs(socket);
-    return () => socket.close();
-  }, [refreshTree]);
+    }
+    if (step.step_type === 'complete' || step.step_type === 'error') {
+      if (here) {
+        refreshTree(run.workspace);
+        refreshRun();
+      }
+      fetchSessions().then(setSessions);
+      if (run.id !== activeIdRef.current) {
+        const title = sessionsRef.current.find((x) => x.id === run.id)?.title || 'A chat';
+        toast(`"${title}" ${step.step_type === 'error' ? 'stopped with an error' : step.title === 'Stopped' ? 'was stopped' : 'finished'}`, step.step_type === 'error' ? 'error' : 'success');
+      }
+    }
+  };
 
   // Create new chat session
   const handleNewSession = async (customPath?: string) => {
@@ -207,10 +186,9 @@ export const App: React.FC = () => {
     try {
       const newSess = await createSession(defaultTitle, targetPath, selectedModel);
       setSessions((prev) => [newSess, ...prev]);
+      store.ensure(newSess.id, newSess.workspace_dir, []);
       setActiveSessionId(newSess.id);
       setActiveWorkspace(newSess.workspace_dir);
-      setSteps([]);
-      setActiveStep(null);
       setSelectedFile(null);
       refreshTree(newSess.workspace_dir);
     } catch (e) {
@@ -221,15 +199,13 @@ export const App: React.FC = () => {
   // Select existing session
   const handleSelectSession = async (session: Session) => {
     try {
+      // a chat that is (or was) running in this page keeps its live state; otherwise load it from the database
+      if (!store.has(session.id)) {
+        const details = await fetchSessionDetails(session.id);
+        store.ensure(session.id, session.workspace_dir, details.messages || []);
+      }
       setActiveSessionId(session.id);
       setActiveWorkspace(session.workspace_dir);
-      const details = await fetchSessionDetails(session.id);
-      setSteps(details.messages || []);
-      if (details.messages && details.messages.length > 0) {
-        setActiveStep(details.messages[details.messages.length - 1]);
-      } else {
-        setActiveStep(null);
-      }
       setSelectedFile(null);
       refreshTree(session.workspace_dir);
     } catch (e) {
@@ -239,7 +215,9 @@ export const App: React.FC = () => {
 
   // Delete session
   const handleDeleteSession = async (id: string) => {
+    store.stop(id);
     await deleteSessionApi(id);
+    store.remove(id);
     const updated = sessions.filter((s) => s.id !== id);
     setSessions(updated);
     if (activeSessionId === id) {
@@ -264,12 +242,11 @@ export const App: React.FC = () => {
   };
 
   const handleApproval = (id: string, decision: 'allow' | 'deny' | 'allow_session') => {
-    setResolvedApprovals((p) => ({ ...p, [id]: decision }));
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'approval', id, decision }));
+    if (activeSessionId) store.approve(activeSessionId, id, decision);
   };
 
   const handleStopAgent = () => {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'stop' }));
+    if (activeSessionId) store.stop(activeSessionId);
   };
 
   // Open a project chosen in the modal (folder / clone / zip / new)
@@ -281,69 +258,33 @@ export const App: React.FC = () => {
     }
   };
 
-  // Send Prompt to Agent
+  // Send Prompt to Agent (runs in this chat's own connection, so other chats are not affected)
   const handleSendMessage = (prompt: string, attachments: Attachment[] = []) => {
-    setIsRunning(true);
+    if (!activeSessionId) return;
     setSelectedFile(null);
-
-    // Optimistically show user request immediately in execution stream
-    const userStep: AgentStepUpdate = {
-      step_type: 'user',
-      title: 'User Request',
-      content: prompt + (attachments.length ? '\n\n📎 ' + attachments.map((a) => a.path).join(', ') : '')
-    };
-    setSteps((prev) => [...prev, userStep]);
-    setActiveStep(userStep);
-
-    // Optimistically update session title in sidebar
-    if (activeSessionId) {
-      setSessions((prev) =>
-        prev.map((s) => {
-          if (s.id === activeSessionId && (s.title.startsWith('Task in ') || s.title.startsWith('Untitled'))) {
-            const clean = prompt.trim().split('\n')[0];
-            const title = clean.length > 36 ? clean.slice(0, 36) + '...' : clean;
-            return { ...s, title };
-          }
-          return s;
-        })
-      );
+    if (store.otherRunningIn(activeWorkspace, activeSessionId)) {
+      toast('Another chat is also working in this project folder - their file edits may overlap.', 'info');
     }
 
-    const payload = {
+    // Optimistically update session title in sidebar
+    setSessions((prev) =>
+      prev.map((s) => {
+        if (s.id === activeSessionId && (s.title.startsWith('Task in ') || s.title.startsWith('Untitled'))) {
+          const clean = prompt.trim().split('\n')[0];
+          const title = clean.length > 36 ? clean.slice(0, 36) + '...' : clean;
+          return { ...s, title };
+        }
+        return s;
+      })
+    );
+
+    store.start(activeSessionId, {
       prompt,
       workspace_dir: activeWorkspace,
       model: selectedModel,
-      session_id: activeSessionId,
       attachments,
       approval_mode: approvalMode
-    };
-
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    } else {
-      fetch('/api/agent/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.steps) {
-            setSteps(data.steps);
-            if (data.steps.length > 0) {
-              setActiveStep(data.steps[data.steps.length - 1]);
-            }
-          }
-          refreshTree(activeWorkspace);
-        })
-        .catch((err) => {
-          setSteps((prev) => [
-            ...prev,
-            { step_type: 'error', title: 'Network Error', content: String(err) }
-          ]);
-        })
-        .finally(() => setIsRunning(false));
-    }
+    });
   };
 
   return (
@@ -374,6 +315,7 @@ export const App: React.FC = () => {
             <Sidebar
               sessions={sessions}
               activeSessionId={activeSessionId}
+              runningIds={runningIds}
               activeWorkspace={activeWorkspace}
               onSelectSession={handleSelectSession}
               onNewSession={handleNewSession}
@@ -387,6 +329,7 @@ export const App: React.FC = () => {
         <div className="panel w-[27vw] min-w-[310px] max-w-[470px] shrink-0 h-full flex flex-col">
           <ChatPane
             steps={steps}
+            streaming={streaming}
             isRunning={isRunning}
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}

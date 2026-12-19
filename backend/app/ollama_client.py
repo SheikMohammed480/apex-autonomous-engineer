@@ -34,7 +34,8 @@ class OllamaClient:
         model: str,
         messages: List[Dict[str, Any]],
         tools: Optional[List[Dict[str, Any]]] = None,
-        temperature: float = 0.2
+        temperature: float = 0.2,
+        on_delta: Optional[Any] = None
     ) -> Dict[str, Any]:
         """
         Sends a chat completion request to Ollama with hardware-aware settings.
@@ -78,6 +79,9 @@ class OllamaClient:
         if tools:
             payload["tools"] = tools
 
+        if on_delta is not None:
+            return await self._chat_stream(payload, timeout_s, on_delta)
+
         async with httpx.AsyncClient(timeout=timeout_s) as client:
             try:
                 res = await client.post(f"{self.base_url}/api/chat", json=payload)
@@ -88,6 +92,59 @@ class OllamaClient:
                 raise RuntimeError(f"Model inference timed out after {int(timeout_s)}s.")
             except Exception as e:
                 raise RuntimeError(f"Ollama connection error: {str(e)}")
+
+    async def _chat_stream(self, payload: Dict[str, Any], timeout_s: float, on_delta) -> Dict[str, Any]:
+        """Streams /api/chat (newline-delimited JSON) and re-assembles the usual non-streaming reply."""
+        payload = {**payload, "stream": True}
+        content, tool_calls, last = [], [], {}
+        # read timeout applies per chunk, so a slow-but-alive model is never cut off mid-answer
+        timeout = httpx.Timeout(timeout_s, connect=15.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as resp:
+                    if resp.status_code != 200:
+                        body = (await resp.aread()).decode("utf-8", "replace")
+                        raise RuntimeError(f"Ollama HTTP {resp.status_code}: {body}")
+                    await on_delta({"type": "start"})
+                    async for line in resp.aiter_lines():
+                        if not line.strip():
+                            continue
+                        try:
+                            chunk = json.loads(line)
+                        except ValueError:
+                            continue
+                        if chunk.get("error"):
+                            raise RuntimeError(f"Ollama error: {chunk['error']}")
+                        msg = chunk.get("message") or {}
+                        if msg.get("content"):
+                            content.append(msg["content"])
+                            await on_delta({"type": "text", "text": msg["content"]})
+                        for tc in msg.get("tool_calls") or []:
+                            tool_calls.append(tc)
+                            fn = tc.get("function") or {}
+                            args = fn.get("arguments")
+                            args_s = args if isinstance(args, str) else json.dumps(args or {})
+                            ev = {"type": "tool", "index": len(tool_calls) - 1, "name": fn.get("name", ""), "chars": len(args_s)}
+                            if isinstance(args, dict):
+                                if args.get("path"):
+                                    ev["path"] = args["path"]
+                                if args.get("command"):
+                                    ev["command"] = str(args["command"])[:160]
+                            await on_delta(ev)
+                        if chunk.get("done"):
+                            last = chunk
+        except httpx.TimeoutException:
+            raise RuntimeError(f"Model inference timed out after {int(timeout_s)}s without output.")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            raise RuntimeError(f"Ollama connection error: {str(e)}")
+        return {
+            "message": {"role": "assistant", "content": "".join(content), "tool_calls": tool_calls},
+            "prompt_eval_count": last.get("prompt_eval_count", 0),
+            "eval_count": last.get("eval_count", 0),
+            "usage": {"prompt_tokens": last.get("prompt_eval_count", 0), "completion_tokens": last.get("eval_count", 0)},
+        }
 
     async def pull_model(self, model_name: str) -> bool:
         """Pulls a model asynchronously via Ollama."""

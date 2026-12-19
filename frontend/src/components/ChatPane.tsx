@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { AgentStepUpdate, Attachment, uploadAttachments } from '../services/api';
+import { AgentStepUpdate, StreamingState, Attachment, uploadAttachments } from '../services/api';
 import { toast } from '../toast';
+import { ActivityGroup, ActivityItem, describeTool } from './ActivityGroup';
 import { ShieldCheck, ShieldAlert, TerminalSquare, Paperclip, X, FileText, FileImage, File as FileIcon, UploadCloud, Send, Square, Terminal, Code, CheckCircle, AlertCircle, Loader2, Sparkles, Clock, User, Bot } from 'lucide-react';
 
 interface Props {
   steps: AgentStepUpdate[];
+  streaming: StreamingState | null;
   isRunning: boolean;
   selectedModel?: string;
   onSelectModel?: (model: string) => void;
@@ -21,6 +23,7 @@ interface Props {
 
 export const ChatPane: React.FC<Props> = ({
   steps,
+  streaming,
   isRunning,
   selectedModel = 'gemini-3.5-flash',
   onSelectModel,
@@ -82,6 +85,11 @@ export const ChatPane: React.FC<Props> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [steps]);
 
+  // follow the live text without the jitter of smooth scrolling on every token
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [streaming?.text.length, Object.keys(streaming?.tools || {}).length]);
+
   // Live timer while running
   useEffect(() => {
     let timer: any;
@@ -139,6 +147,39 @@ export const ChatPane: React.FC<Props> = ({
       prompt: 'Build an interactive 2D Space Shooter arcade canvas game with keyboard controls (arrow keys to move, spacebar to shoot), particle explosions, enemy waves, and high score tracking.'
     }
   ];
+
+  // Group consecutive tool work into collapsible "activity" blocks (like ChatGPT / Claude / DeepSeek)
+  type Block =
+    | { kind: 'step'; step: AgentStepUpdate; idx: number }
+    | { kind: 'group'; items: ActivityItem[]; key: string; last: boolean };
+  const blocks: Block[] = [];
+  steps.forEach((step, idx) => {
+    const t = step.step_type;
+    const narration = t === 'thought' && step.title === 'Reasoning';
+    const init = t === 'thought' && step.title === 'Task Initialized';
+    if (init) return; // internal bookkeeping, not worth showing
+    const isActivity = t === 'tool_call' || t === 'tool_result' || (t === 'thought' && !narration);
+    if (!isActivity) {
+      blocks.push({ kind: 'step', step, idx });
+      return;
+    }
+    let g = blocks[blocks.length - 1];
+    if (!g || g.kind !== 'group') {
+      g = { kind: 'group', items: [], key: `g${idx}`, last: false };
+      blocks.push(g);
+    }
+    if (t === 'tool_call') g.items.push({ call: step });
+    else if (t === 'tool_result') {
+      const open = [...g.items].reverse().find((it) => it.call && !it.result && it.call.tool_name === step.tool_name);
+      if (open) open.result = step;
+      else g.items.push({ result: step });
+    } else g.items.push({ note: step });
+  });
+  const lastBlock = blocks[blocks.length - 1];
+  if (lastBlock && lastBlock.kind === 'group') lastBlock.last = true;
+  const showAnalysing =
+    isRunning && !(streaming && (streaming.text || Object.keys(streaming.tools).length > 0)) &&
+    !(lastBlock && lastBlock.kind === 'group') && !(lastBlock && lastBlock.kind === 'step' && lastBlock.step.step_type === 'approval');
 
   return (
     <div className="flex flex-col h-full">
@@ -234,7 +275,12 @@ export const ChatPane: React.FC<Props> = ({
             </div>
           </div>
         ) : (
-          steps.map((step, idx) => {
+          blocks.map((block) => {
+            if (block.kind === 'group') {
+              return <ActivityGroup key={block.key} items={block.items} active={isRunning && block.last && !streaming?.text} onSelect={onSelectResult} />;
+            }
+            const step = block.step;
+            const idx = block.idx;
             const isUser = step.step_type === 'user';
             const isMessage = step.step_type === 'message';
             const isTool = step.step_type === 'tool_call' || step.step_type === 'tool_result';
@@ -296,6 +342,20 @@ export const ChatPane: React.FC<Props> = ({
                   <div className="text-purple-100 font-sans text-xs whitespace-pre-wrap leading-relaxed select-text">
                     {step.content}
                   </div>
+                </div>
+              );
+            }
+
+            if (step.step_type === 'thought' && step.title === 'Reasoning') {
+              return (
+                <div key={idx} className="p-3.5 rounded-xl text-xs border border-emerald-800/50 bg-emerald-500/10 text-fg1 shadow-sm">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-5 h-5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm">
+                      <Bot className="w-3 h-3 text-white" />
+                    </div>
+                    <span className="font-semibold text-emerald-300 text-xs">Apex Agent</span>
+                  </div>
+                  <div className="text-fg1 font-sans text-xs whitespace-pre-wrap leading-relaxed select-text">{step.content}</div>
                 </div>
               );
             }
@@ -436,6 +496,45 @@ export const ChatPane: React.FC<Props> = ({
               </div>
             );
           })
+        )}
+        {showAnalysing && (
+          <div className="flex items-center gap-2 px-3 py-2 text-xs text-fg3 fade-in">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
+            <span className="analysing-shimmer">Analysing…</span>
+          </div>
+        )}
+        {isRunning && streaming && (streaming.text || Object.keys(streaming.tools).length > 0) && (
+          <div className="p-3.5 rounded-xl text-xs border border-emerald-800/50 bg-emerald-500/10 text-fg1 shadow-sm">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm">
+                  <Bot className="w-3 h-3 text-white" />
+                </div>
+                <span className="font-semibold text-emerald-300 text-xs">Apex Agent</span>
+              </div>
+              <span className="text-[10px] bg-emerald-950/80 text-emerald-400 border border-emerald-800/60 px-2 py-0.5 rounded-full font-mono">
+                Assistant Response
+              </span>
+            </div>
+            {streaming.text && (
+              <div className="text-fg1 font-sans text-xs whitespace-pre-wrap leading-relaxed select-text">
+                {streaming.text}
+                <span className="inline-block w-[2px] h-3.5 align-[-2px] ml-0.5 bg-emerald-400 animate-pulse" />
+              </div>
+            )}
+            {Object.entries(streaming.tools).map(([i, t]) => {
+              const d = describeTool(t.name, { path: t.path, command: t.command });
+              const Icon = d.icon;
+              return (
+                <div key={i} className="mt-2 flex items-center gap-2 bg-ink-0/60 border border-line rounded-lg px-2.5 py-1.5 text-[11px]">
+                  <Loader2 className="w-3 h-3 animate-spin text-violet-300 shrink-0" />
+                  <Icon className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                  <span className="text-fg2 truncate">{d.text}…</span>
+                  <span className="ml-auto text-fg4 shrink-0 font-mono">{t.chars > 1024 ? `${(t.chars / 1024).toFixed(1)} KB` : `${t.chars} B`}</span>
+                </div>
+              );
+            })}
+          </div>
         )}
         {!isRunning && lastStep && (
           (lastStep.step_type === 'complete' && lastStep.title === 'Stopped') ||

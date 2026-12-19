@@ -3,6 +3,7 @@ import logging
 import asyncio
 from typing import List, Dict, Any, Optional
 import httpx
+from app.stream_util import post_maybe_stream
 from app.config import settings
 
 logger = logging.getLogger("groq.client")
@@ -47,7 +48,8 @@ class GroqClient:
         model: str,
         messages: List[Dict[str, Any]],
         tools: Optional[List[Dict[str, Any]]] = None,
-        temperature: float = 0.2
+        temperature: float = 0.2,
+        on_delta: Optional[Any] = None
     ) -> Dict[str, Any]:
         if not self.is_configured():
             raise RuntimeError(
@@ -80,7 +82,7 @@ class GroqClient:
         async with httpx.AsyncClient(timeout=120.0) as client:
             for attempt in range(max_retries):
                 try:
-                    res = await client.post(GROQ_API_URL, headers=headers, json=payload)
+                    res = await post_maybe_stream(client, GROQ_API_URL, headers, payload, on_delta)
                     if res.status_code == 429 and attempt < max_retries - 1:
                         # Auto-wait on rate limit
                         retry_header = res.headers.get("retry-after")

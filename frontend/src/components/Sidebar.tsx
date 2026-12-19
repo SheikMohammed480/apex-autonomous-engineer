@@ -5,6 +5,7 @@ import { Plus, Folder, FolderPlus, FolderOpen, MessageSquare, Trash2, ChevronRig
 interface Props {
   sessions: Session[];
   activeSessionId: string | null;
+  runningIds?: Set<string>;
   activeWorkspace: string;
   onSelectSession: (session: Session) => void;
   onNewSession: (workspacePath?: string) => void;
@@ -16,6 +17,7 @@ interface Props {
 export const Sidebar: React.FC<Props> = ({
   sessions,
   activeSessionId,
+  runningIds,
   activeWorkspace,
   onSelectSession,
   onNewSession,
@@ -139,7 +141,10 @@ export const Sidebar: React.FC<Props> = ({
                 }`}
               >
                 <div className="truncate flex-1 pr-2">
-                  <div className="truncate text-[11px]">{s.title || 'Untitled Session'}</div>
+                  <div className="truncate text-[11px] flex items-center gap-1.5">
+                    {runningIds?.has(s.id) && <span title="Running" className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />}
+                    <span className="truncate">{s.title || 'Untitled Session'}</span>
+                  </div>
                   <div className="text-[10px] text-fg4 truncate flex items-center gap-1 mt-0.5">
                     <Folder className="w-2.5 h-2.5" />
                     <span>{s.workspace_dir.split(/[\\/]/).pop()}</span>

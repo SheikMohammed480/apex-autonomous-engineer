@@ -114,3 +114,14 @@ html[data-theme="light"] .hover\:bg-white\/\[0\.06\]:hover, html[data-theme="lig
 html[data-theme="light"] .bg-black\/60, html[data-theme="light"] .bg-black\/70 { background-color: rgb(15 23 42 / 0.35); }
 html[data-theme="light"] .panel { box-shadow: 0 10px 30px -14px var(--shadow), inset 0 1px 0 #fff; }
 html[data-theme="light"] :is(.text-purple-50,.text-purple-100,.text-violet-50,.text-violet-100,.text-indigo-100,.text-emerald-100,.text-amber-100,.text-blue-100,.text-rose-100) { color: rgb(var(--fg1)); }
+
+/* "Analysing…" shimmer */
+.analysing-shimmer {
+  background: linear-gradient(90deg, rgb(var(--fg3)) 0%, rgb(var(--fg0)) 50%, rgb(var(--fg3)) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: analysing-sweep 1.6s linear infinite;
+}
+@keyframes analysing-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }

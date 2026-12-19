@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -92,6 +93,22 @@ def parse_fallback_tool_calls(text: str) -> List[Dict[str, Any]]:
             })
 
     return extracted
+
+
+def _stream_step(events: List[Dict[str, Any]]) -> AgentStepUpdate:
+    """Coalesce a burst of streaming deltas into one lightweight UI update (never saved to history)."""
+    text = "".join(e["text"] for e in events if e["type"] == "text")
+    reset = any(e["type"] == "start" for e in events)
+    tools = {}
+    for e in events:
+        if e["type"] == "tool":
+            tools[e["index"]] = {k: e[k] for k in ("name", "chars", "path", "command") if k in e}
+    return AgentStepUpdate(
+        step_type="stream",
+        title="Streaming",
+        content=text,
+        tool_args={"reset": reset, "tools": tools} if (reset or tools) else None,
+    )
 
 
 class AgentEngine:
@@ -198,23 +215,51 @@ class AgentEngine:
 
             try:
                 if is_gemini_model(active_model):
-                    response = await self.gemini_client.chat(
-                        model=active_model,
-                        messages=compacted,
-                        tools=TOOL_DEFINITIONS
-                    )
+                    chat_fn = self.gemini_client.chat
                 elif is_groq_model(active_model):
-                    response = await self.groq_client.chat(
-                        model=active_model,
-                        messages=compacted,
-                        tools=TOOL_DEFINITIONS
-                    )
+                    chat_fn = self.groq_client.chat
                 else:
-                    response = await self.client.chat(
-                        model=active_model,
-                        messages=compacted,
-                        tools=TOOL_DEFINITIONS
-                    )
+                    chat_fn = self.client.chat
+
+                # Run the model call as a task and relay its streamed deltas to the UI while it works.
+                queue: asyncio.Queue = asyncio.Queue()
+
+                async def on_delta(ev: Dict[str, Any], _q: asyncio.Queue = queue) -> None:
+                    _q.put_nowait(ev)
+
+                call_task = asyncio.ensure_future(
+                    chat_fn(model=active_model, messages=compacted, tools=TOOL_DEFINITIONS, on_delta=on_delta)
+                )
+                partial: List[str] = []   # what the model had said so far (kept if the run is stopped)
+                try:
+                    while True:
+                        getter = asyncio.ensure_future(queue.get())
+                        await asyncio.wait({getter, call_task}, return_when=asyncio.FIRST_COMPLETED)
+                        if not getter.done():
+                            getter.cancel()
+                        events = [getter.result()] if getter.done() and not getter.cancelled() else []
+                        while not queue.empty():
+                            events.append(queue.get_nowait())
+                        for ev in events:
+                            if ev["type"] == "start":
+                                partial.clear()
+                            elif ev["type"] == "text":
+                                partial.append(ev["text"])
+                        if events:
+                            yield _stream_step(events)
+                        if call_task.done() and queue.empty():
+                            break
+                    response = call_task.result()
+                except asyncio.CancelledError:
+                    # Stop pressed mid-reply: keep the half-written answer so "continue" resumes from it
+                    text = "".join(partial).strip()
+                    if text and session_id:
+                        save_step(session_id=session_id, step_type="message",
+                                  title="Assistant Response (interrupted)", content=text + " …[interrupted]")
+                    raise
+                finally:
+                    if not call_task.done():
+                        call_task.cancel()   # Stop pressed (or client left): abort the generation now
             except Exception as e:
                 err_info = humanize_agent_error(e, active_model)
                 friendly_title = err_info["title"]

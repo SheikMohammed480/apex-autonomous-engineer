@@ -18,7 +18,7 @@ export interface HardwareProfile {
 
 export interface AgentStepUpdate {
   id?: number;
-  step_type: 'user' | 'thought' | 'tool_call' | 'tool_result' | 'message' | 'error' | 'complete' | 'approval';
+  step_type: 'user' | 'thought' | 'tool_call' | 'tool_result' | 'message' | 'error' | 'complete' | 'approval' | 'stream';
   title?: string;
   content: string;
   tool_name?: string;
@@ -260,3 +260,8 @@ export const uploadAttachments = (workspace_dir: string, files: File[]): Promise
   files.forEach((f) => fd.append('files', f));
   return fetch(`/api/attachments?workspace_dir=${encodeURIComponent(workspace_dir)}`, { method: 'POST', body: fd }).then(jsonOrThrow);
 };
+
+export interface StreamingState {
+  text: string;
+  tools: Record<string, { name: string; chars: number; path?: string; command?: string }>;
+}
